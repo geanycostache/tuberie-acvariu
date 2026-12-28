@@ -29,6 +29,7 @@ label span{min-width:0}
 <section><h1>Tub de intrare pentru nano acvariu</h1><div id="view"></div></section>
 <section>
 <div id="msg" role="status">Se încarcă motorul 3D…</div>
+<p><label for="imp">Importă un STL salvat aici, ca să-i modifici cotele:</label><input type="file" id="imp"></p>
 <form id="f"></form>
 <button id="all" disabled>Descarcă STL întreg</button>
 <button id="a" disabled>Descarcă jumătatea A</button>
@@ -103,7 +104,7 @@ cv.onpointerup=cv.onpointercancel=()=>drag=null;
 cv.onpointermove=e=>{if(!drag)return;yaw+=(e.clientX-drag[0])*.01;tilt=Math.max(-1.4,Math.min(1.4,tilt+(e.clientY-drag[1])*.01));drag=[e.clientX,e.clientY];redraw()};
 addEventListener('resize',redraw);
 
-let W,part=null;
+let W,part=null,used=null;
 function sweep(path,r,N){ // path: puncte [x,z]
  const v=[],t=[],M=path.length;
  path.forEach(([x,z],i)=>{
@@ -154,6 +155,8 @@ function save(m,name){
  const g=m.getMesh(),n=g.triVerts.length/3,d=new DataView(new ArrayBuffer(84+50*n));
  d.setUint32(80,n,true);
  for(let i=0;i<n;i++)for(let k=0;k<3;k++){const o=g.triVerts[3*i+k]*g.numProp;for(let c=0;c<3;c++)d.setFloat32(84+50*i+12+12*k+4*c,g.vertProperties[o+c],true)}
+ const s='TUB1'+JSON.stringify(used)+'\0';
+ for(let i=0;2*i<s.length&&i<n;i++)d.setUint16(84+50*i+48,s.charCodeAt(2*i)|(s.charCodeAt(2*i+1)||0)<<8,true);
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([d]));a.download=name;a.click();
 }
 const buttons=['all','a','b'].map(i=>document.getElementById(i));
@@ -161,7 +164,7 @@ function update(){
  const p={};for(const[k,t,,a,b]of P){const v=parseFloat(f[k].value);if(!(v>=a&&v<=b)){msg.textContent=`${t}: între ${a} și ${b}.`;buttons.forEach(x=>x.disabled=true);return}p[k]=v}
  p.pins=f.pins.checked;p.cap=f.cap.checked;
  try{
-  part=build(p);
+  part=build(p);used=p;
   const g=part.getMesh();
   mesh={v:g.vertProperties,t:g.triVerts,n:g.numProp,box:part.boundingBox()};redraw();
   const b=part.boundingBox(),w=b.max[0]-b.min[0],h=b.max[2]-b.min[2],bed=+f.bed.value;
@@ -169,6 +172,21 @@ function update(){
   buttons.forEach(x=>x.disabled=false);
  }catch(e){msg.textContent=typeof e==='string'?e:'Geometrie invalidă, verifică valorile.';buttons.forEach(x=>x.disabled=true)}
 }
+document.getElementById('imp').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{
+  const d=new DataView(await file.arrayBuffer()),n=d.getUint32(80,true);
+  if(d.byteLength!==84+50*n)throw 0;
+  let s='';
+  for(let i=0;i<n&&i<2000;i++){const c=d.getUint16(84+50*i+48,true);s+=String.fromCharCode(c&255,c>>8);if(!(c>>8))break}
+  if(!s.startsWith('TUB1'))throw 0;
+  const p=JSON.parse(s.slice(4,s.indexOf('\0')));
+  for(const[k]of P)if(k in p)f[k].value=p[k];
+  f.pins.checked=!!p.pins;f.cap.checked=!!p.cap;
+  if(W)update();
+ }catch{msg.textContent='Acest STL nu conține cotele. Merg doar fișierele salvate cu această versiune, nemodificate în alt program.'}
+ e.target.value='';
+};
 f.addEventListener('change',update);f.addEventListener('submit',e=>e.preventDefault());
 f.addEventListener('reset',()=>setTimeout(update));
 buttons[0].onclick=()=>save(flat(part),'tub-intrare.stl');
