@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tub de intrare pentru nano acvariu</title>
+<style>
+:root{--bg:#eaf3f2;--card:#fff;--ink:#12343b;--line:#b9d3d2;--acc:#08756f;--warn:#a34700}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0d2227;--card:#14313a;--ink:#e3f1ef;--line:#2d535b;--acc:#35c2b5;--warn:#ffb066}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;padding:16px;max-width:1150px;margin:auto}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+h1{font-size:22px;margin:0 0 10px}h2{font-size:16px;margin:16px 0 6px}
+#view{overflow:hidden;width:100%;height:70vh;background:var(--card);border:1px solid var(--line);position:sticky;top:8px}
+@media(max-width:760px){#view{height:45vh;z-index:2}}
+label{display:grid;grid-template-columns:1fr 80px;gap:8px;align-items:center;margin:4px 0}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:5px;min-width:0}
+input[type=checkbox]{justify-self:start}
+button{background:var(--acc);color:var(--bg);border:0;font-weight:600;padding:10px;width:100%;margin-top:8px;cursor:pointer}
+button:disabled{opacity:.4}
+#view canvas{display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+label span{min-width:0}
+#msg{color:var(--warn);min-height:1.4em}
+</style>
+</head>
+<body>
+<main>
+<section><h1>Tub de intrare pentru nano acvariu</h1><div id="view"></div></section>
+<section>
+<div id="msg" role="status">Se încarcă motorul 3D…</div>
+<form id="f"></form>
+<button id="all" disabled>Descarcă STL întreg</button>
+<button id="a" disabled>Descarcă jumătatea A</button>
+<button id="b" disabled>Descarcă jumătatea B</button>
+<h2>Imprimare în Bambu Studio</h2>
+<p>Recomandat: PETG transparent, duză 0,4 mm, strat 0,16 mm, 4 pereți, 100% umplere.</p>
+<p>Jumătățile se așază cu fața tăiată pe pat și se lipesc cu adeziv sigur pentru acvarii. Varianta întreagă are nevoie de suporturi, greu de scos din interior.</p>
+<p>Testează etanșeitatea înainte de montaj și clătește bine piesa. Filamentul nu este garantat ca sigur pentru pești sau creveți.</p>
+</section>
+</main>
+<script type="module">
+import Module from 'https://cdn.jsdelivr.net/npm/manifold-3d@3.0.1/manifold.js';
+
+const P=[ // cheie, etichetă, implicit, min, max
+['od','Diametru exterior tub',18,8,30],
+['wall','Grosime perete',1.5,0.8,3],
+['H','Înălțime totală (fără ștuț)',210,100,350],
+['gap','Deschidere U (între pereți)',45,10,100],
+['drop','Coborâre braț U',45,15,120],
+['hose','Diametru interior furtun',12,6,20],
+['hl','Lungime ștuț furtun',24,12,40],
+['sid','Diametru interior intrare skimmer',15,6,30],
+['bgap','Distanță tub–skimmer',25,3,60],
+['zj','Înălțime ramificație (axă)',83,30,250],
+['bh','Înălțime braț skimmer',60,20,150],
+['br','Rază cot skimmer',17,9,40],
+['sl','Zonă fante',50,10,100],
+['n','Număr fante',7,1,15],
+['sh','Înălțime fantă',2,0.6,5],
+['sw','Lățime fantă (% din Ø)',65,20,75],
+['fit','Ajustare diametru ștuț',0,-1,1],
+['pz1','Înălțime pin ventuză 1',65,10,300],
+['pz2','Înălțime pin ventuză 2',122,10,300],
+['pd','Diametru pin ventuză',5,3,8],
+['seg','Finețe (segmente)',64,24,128]];
+const f=document.getElementById('f'),msg=document.getElementById('msg');
+for(const[k,t,v,a,b]of P)f.insertAdjacentHTML('beforeend',`<label>${t}<input type="number" name="${k}" value="${v}" min="${a}" max="${b}" step="any"></label>`);
+f.insertAdjacentHTML('beforeend','<label>Pini pentru ventuze<input type="checkbox" name="pins" checked></label><label>Capăt de jos închis<input type="checkbox" name="cap"></label><label>Imprimanta<select name="bed"><option value="256">P1 / X1 / A1</option><option value="180">A1 mini</option></select></label><button type="reset">Revino la valorile din desen</button>');
+
+const view=document.getElementById('view');
+const cv=document.createElement('canvas');view.append(cv);
+const cx=cv.getContext('2d');let yaw=0,tilt=.15,mesh=null,drag=null,queued=false;
+function draw(){
+ queued=false;
+ const w=view.clientWidth,h=view.clientHeight,r=Math.min(devicePixelRatio||1,2);
+ cv.width=w*r;cv.height=h*r;cx.setTransform(r,0,0,r,0,0);
+ if(!mesh)return;
+ const{v,t,n,box}=mesh,mid=[0,1,2].map(i=>(box.min[i]+box.max[i])/2);
+ const sx=box.max[0]-box.min[0],sz=box.max[2]-box.min[2],k=.88*Math.min(w/sx,h/sz);
+ const ca=Math.cos(yaw),sa=Math.sin(yaw),ct=Math.cos(tilt),st=Math.sin(tilt),q=[];
+ for(let i=0;i<v.length;i+=n){
+  const x=v[i]-mid[0],y=v[i+1]-mid[1],z=v[i+2]-mid[2],X=x*ca-y*sa,Y=x*sa+y*ca;
+  q.push([w/2+X*k,h/2-(z*ct+Y*st)*k,Y*ct-z*st,X,Y,z]);
+ }
+ const faces=[];
+ for(let i=0;i<t.length;i+=3){
+  const A=q[t[i]],B=q[t[i+1]],C=q[t[i+2]];
+  const ux=B[3]-A[3],uy=B[4]-A[4],uz=B[5]-A[5],vx=C[3]-A[3],vy=C[4]-A[4],vz=C[5]-A[5];
+  const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,l=Math.hypot(nx,ny,nz)||1;
+  const facing=-(ny*ct-nz*st)/l;
+  if(facing>0)faces.push([A[2]+B[2]+C[2],A,B,C,facing]);
+ }
+ faces.sort((a,b)=>b[0]-a[0]);
+ for(const[,A,B,C,l]of faces){
+  cx.fillStyle=cx.strokeStyle=`hsl(176 48% ${28+38*l}%)`;
+  cx.beginPath();cx.moveTo(A[0],A[1]);cx.lineTo(B[0],B[1]);cx.lineTo(C[0],C[1]);cx.closePath();cx.fill();cx.stroke();
+ }
+}
+const redraw=()=>{if(!queued){queued=true;requestAnimationFrame(draw)}};
+cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;
+cv.onpointermove=e=>{if(!drag)return;yaw+=(e.clientX-drag[0])*.01;tilt=Math.max(-1.4,Math.min(1.4,tilt+(e.clientY-drag[1])*.01));drag=[e.clientX,e.clientY];redraw()};
+addEventListener('resize',redraw);
+
+let W,part=null;
+function sweep(path,r,N){ // path: puncte [x,z]
+ const v=[],t=[],M=path.length;
+ path.forEach(([x,z],i)=>{
+  const a=path[Math.max(i-1,0)],b=path[Math.min(i+1,M-1)];
+  const l=Math.hypot(b[0]-a[0],b[1]-a[1]),tx=(b[0]-a[0])/l,tz=(b[1]-a[1])/l;
+  for(let j=0;j<N;j++){const q=2*Math.PI*j/N,c=r*Math.cos(q);v.push(x-tz*c,r*Math.sin(q),z+tx*c)}
+ });
+ for(let i=0;i<M-1;i++)for(let j=0;j<N;j++){const a=i*N+j,b=i*N+(j+1)%N,c=a+N,d=b+N;t.push(a,c,b,b,c,d)}
+ const s=v.length/3;v.push(path[0][0],0,path[0][1],path[M-1][0],0,path[M-1][1]);
+ for(let j=0;j<N;j++){const k=(j+1)%N,o=(M-1)*N;t.push(s,j,k,s+1,o+k,o+j)}
+ return new W.Manifold(new W.Mesh({numProp:3,vertProperties:new Float32Array(v),triVerts:new Uint32Array(t)}));
+}
+const arc=(cx,cz,r,a0,a1,n)=>Array.from({length:n+1},(_,i)=>{const a=(a0+(a1-a0)*i/n)*Math.PI/180;return[cx+r*Math.cos(a),cz+r*Math.sin(a)]});
+
+function build(p){
+ const{Manifold:M}=W,N=Math.round(p.seg),ro=p.od/2,ri=ro-p.wall,R=(p.gap+p.od)/2;
+ const zc=p.H-ro-R,zl=zc+R-ro-p.drop;
+ const sri=p.sid/2,sro=sri+p.wall,X=ro+p.bgap+sro,top=p.zj+ro+p.bh;
+ const br=Math.min(p.br,X,top-p.zj);
+ if(ri<2)throw'Perete prea gros pentru acest diametru.';
+ if(zl>zc)throw'Brațul U este prea scurt: mărește „Coborâre braț U” sau micșorează deschiderea.';
+ if(zc<p.zj||zc<p.sl)throw'Înălțimea totală este prea mică.';
+ if(br<sro)throw'Raza cotului skimmerului este prea mică.';
+ if(p.zj-sro<p.sl)throw'Fantele ajung în ramificație: micșorează zona de fante.';
+ const main=[[0,0],...arc(-R,zc,R,0,180,N),[-2*R,zl-.01]];
+ const side=[[0,p.zj],...arc(X-br,p.zj+br,br,-90,0,N/2|0),[X,top]];
+ const cyl=(h,r1,r2,z)=>M.cylinder(h,r1,r2,N).translate([-2*R,0,z]);
+ const hr=(p.hose+p.fit)/2,bore=hr-1.5,L=6,z0=zl-L;
+ let out=[sweep(main,ro,N),sweep(side,sro,N),cyl(L,hr-.4,ro,z0)];
+ let inn=[sweep(main,ri,N),sweep(side,sri,N),cyl(L+.02,bore,ri,z0-.01),cyl(p.hl+1,bore,bore,z0-p.hl-.5)];
+ const step=p.hl/3;
+ out.push(cyl(p.hl+.01,hr-.4,hr-.4,z0-p.hl));
+ for(let i=0;i<3;i++)out.push(cyl(step*.7,hr-.4,hr+.5,z0-p.hl+i*step));
+ if(p.pins)for(const z of[p.pz1,p.pz2]){
+  const pin=(h,r,x)=>M.cylinder(h,r,r,N).rotate([0,-90,0]).translate([x,0,z]);
+  out.push(pin(8,p.pd/2,-ro+p.wall/2),pin(2,p.pd/2+1,-ro-5));
+ }
+ let s=M.union(out).subtract(M.union(inn));
+ const pitch=p.sl/p.n,n=Math.round(p.n);
+ if(p.sh>=pitch)throw'Fantele se suprapun: redu numărul sau înălțimea lor.';
+ for(let i=0;i<n;i++)s=s.subtract(M.cube([p.od*p.sw/100,p.od+4,p.sh],true).translate([0,0,4+i*pitch+p.sh/2]));
+ if(p.cap)s=s.add(M.cylinder(1.6,ro,ro,N));
+ return s;
+}
+
+const flat=m=>{const q=m.rotate([90,0,0]),b=q.boundingBox();return q.translate([-(b.min[0]+b.max[0])/2,-(b.min[1]+b.max[1])/2,-b.min[2]])};
+function save(m,name){
+ const g=m.getMesh(),n=g.triVerts.length/3,d=new DataView(new ArrayBuffer(84+50*n));
+ d.setUint32(80,n,true);
+ for(let i=0;i<n;i++)for(let k=0;k<3;k++){const o=g.triVerts[3*i+k]*g.numProp;for(let c=0;c<3;c++)d.setFloat32(84+50*i+12+12*k+4*c,g.vertProperties[o+c],true)}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([d]));a.download=name;a.click();
+}
+const buttons=['all','a','b'].map(i=>document.getElementById(i));
+function update(){
+ const p={};for(const[k,t,,a,b]of P){const v=parseFloat(f[k].value);if(!(v>=a&&v<=b)){msg.textContent=`${t}: între ${a} și ${b}.`;buttons.forEach(x=>x.disabled=true);return}p[k]=v}
+ p.pins=f.pins.checked;p.cap=f.cap.checked;
+ try{
+  part=build(p);
+  const g=part.getMesh();
+  mesh={v:g.vertProperties,t:g.triVerts,n:g.numProp,box:part.boundingBox()};redraw();
+  const b=part.boundingBox(),w=b.max[0]-b.min[0],h=b.max[2]-b.min[2],bed=+f.bed.value;
+  msg.textContent=`Dimensiuni: ${w.toFixed(0)} × ${h.toFixed(0)} mm.`+(Math.max(w,h)>bed?` Nu încape drept pe patul de ${bed} mm.`:'');
+  buttons.forEach(x=>x.disabled=false);
+ }catch(e){msg.textContent=typeof e==='string'?e:'Geometrie invalidă, verifică valorile.';buttons.forEach(x=>x.disabled=true)}
+}
+f.addEventListener('change',update);f.addEventListener('submit',e=>e.preventDefault());
+f.addEventListener('reset',()=>setTimeout(update));
+buttons[0].onclick=()=>save(flat(part),'tub-intrare.stl');
+buttons[1].onclick=()=>save(flat(part.trimByPlane([0,1,0],0)),'tub-jumatate-A.stl');
+// jumătatea B: întoarsă cu fața tăiată în jos
+buttons[2].onclick=()=>{const q=part.trimByPlane([0,-1,0],0).rotate([-90,0,0]),b=q.boundingBox();save(q.translate([0,0,-b.min[2]]),'tub-jumatate-B.stl')};
+
+try{W=await Module();W.setup();update()}catch(e){msg.textContent='Motorul 3D nu s-a încărcat. Verifică internetul și reîncarcă pagina.'}
+</script>
+</body>
+</html>
